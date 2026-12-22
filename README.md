@@ -8,7 +8,7 @@ Give your coding agent a screenshot of a broken page. It writes a Playwright tes
 
 ![The checker confirms that the test fails on the broken navbar, then passes after the fix](docs/demo.gif)
 
-The recording shows the checker running on the [demo page](examples/navbar-overflow) in this repo. The Sign up button ends at 470px on a screen that is 390px wide.
+The recording shows the checker running on the [demo page](examples/navbar-overflow) in this repo. The Sign up button ends at 470px on a screen that is 390px wide. The exact number depends on the fonts on your machine.
 
 ## Install
 

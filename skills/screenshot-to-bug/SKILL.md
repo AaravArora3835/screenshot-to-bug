@@ -44,6 +44,8 @@ Follow the project's existing Playwright tests for location, naming and setup, a
 
 Set the viewport in the test. Assert what the user can see ("the button fits on the screen") and leave the CSS cause out of it, so the test still holds if someone later fixes the page another way. [references/layout-assertions.md](references/layout-assertions.md) has a tested assertion for each common kind of visual bug.
 
+Text width depends on the fonts installed on each machine. Compare an element with its container, its neighbor or the screen, and never with a pixel position you measured.
+
 For locators, use `getByRole`, `getByText`, `getByLabel` or an existing `data-testid`, with values you found in the source in step 2. The script refuses `nth-child`, XPath, `div > div` chains and generated class names, because they break when unrelated markup changes.
 
 Then run:

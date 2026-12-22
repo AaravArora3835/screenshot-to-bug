@@ -75,7 +75,7 @@ const isPng = (file) => fs.readFileSync(file).subarray(1, 4).toString() === 'PNG
 
 test('confirms red, then green, and saves both screenshots', (t) => {
   const app = demo(t);
-  confirmed(app.check('red', SPEC), /RED confirmed: failed 3 of 3 runs[\s\S]*Received: +4\d\d/);
+  confirmed(app.check('red', SPEC), /RED confirmed: failed 3 of 3 runs[\s\S]*Expected: <= 390\n +Received: +\d{3}\./);
   app.fix();
   confirmed(app.check('green', SPEC), /GREEN confirmed: passed 3 of 3 runs[\s\S]*Changed since red:\n {2}styles\.css\n/);
 
