@@ -82,10 +82,6 @@ The skill also includes [assertions for nine kinds of layout bug](skills/screens
 - Your Playwright tests have to run locally, and the project has to be a git repository.
 - Nobody has measured yet whether this beats asking an agent to "write a failing test first". That comparison is the next thing to do.
 
-## Similar projects
-
-[screenshot-to-verified-fix](https://github.com/susmogus228/screenshot-to-verified-fix) starts from the same idea. It describes the bug in a JSON file and generates a standalone test for local pages without a login, and it checks several screen widths automatically, which this skill leaves to the agent. [RepFix](https://github.com/xkyota/RepFix) records red and green evidence for any kind of bug.
-
 ## Development
 
 ```bash
