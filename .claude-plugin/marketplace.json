@@ -1,0 +1,14 @@
+{
+  "name": "aaravarora3835",
+  "owner": {
+    "name": "Aarav Arora"
+  },
+  "description": "Agent skills by Aarav Arora",
+  "plugins": [
+    {
+      "name": "screenshot-to-bug",
+      "source": "./",
+      "description": "Turns a screenshot of a broken web page into a failing Playwright test, then checks the fix."
+    }
+  ]
+}
