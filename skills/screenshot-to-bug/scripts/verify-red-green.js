@@ -282,7 +282,6 @@ function red(testFile, options) {
   const testPath = toPosix(path.relative(root, testFile));
   const configPath = toPosix(path.relative(root, config));
   const state = stateFile(root, testPath);
-  fs.rmSync(state, { force: true }); // an old result must not outlive a refusal
   readHead(root);
 
   const edited = editedFiles(root).filter((file) => file !== testPath);
@@ -295,6 +294,7 @@ function red(testFile, options) {
   }
   refuseBrittleSelectors(testFile);
 
+  fs.rmSync(state, { force: true }); // from here on, only this run's result counts
   const { results, images } = runTest(testFile, config, options);
   const failures = {};
   for (const [name, runs] of results) {
@@ -349,7 +349,12 @@ function green(testFile, { repeat }) {
   const root = findRepo(testFile);
   const testPath = toPosix(path.relative(root, testFile));
   const state = stateFile(root, testPath);
-  if (!fs.existsSync(state)) throw new Refused('There is no confirmed red run for this test. Run red before fixing anything.');
+  if (!fs.existsSync(state)) {
+    throw new Refused(
+      'There is no confirmed red run for this test. If the page is already fixed, undo the fix, ' +
+        'run red, then redo the fix.'
+    );
+  }
   const saved = JSON.parse(fs.readFileSync(state, 'utf8'));
 
   for (const [file, hash] of Object.entries(saved.frozen)) {

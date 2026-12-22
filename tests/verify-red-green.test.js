@@ -210,11 +210,19 @@ test('green refuses a fix that does not work', (t) => {
   refused(app.check('green', SPEC), /still fails 3 of 3 runs/);
 });
 
-test('a refused red clears the earlier confirmed one', (t) => {
+test('running red by mistake after the fix keeps the confirmed red', (t) => {
   const app = demo(t);
   confirmed(app.check('red', SPEC, '--repeat', '1'), /RED/);
   app.fix();
   refused(app.check('red', SPEC), /already differ/);
+  confirmed(app.check('green', SPEC, '--repeat', '1'), /GREEN/);
+});
+
+test('a red that runs and is refused clears the earlier confirmed one', (t) => {
+  const app = demo(t);
+  confirmed(app.check('red', SPEC, '--repeat', '1'), /RED/);
+  app.fix();
+  refused(app.check('red', SPEC, '--allow-dirty', '--repeat', '1'), /does not reproduce the bug/);
   refused(app.check('green', SPEC), /no confirmed red run/);
 });
 
