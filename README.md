@@ -72,7 +72,7 @@ git clone https://github.com/AaravArora3835/screenshot-to-bug
 
 Then follow the steps in [examples/navbar-overflow](examples/navbar-overflow).
 
-The skill also includes [assertions for eight kinds of layout bug](skills/screenshot-to-bug/references/layout-assertions.md), including overlap, cut-off text and covered buttons. The tests run every snippet on a broken page and a fixed one.
+The skill also includes [assertions for nine kinds of layout bug](skills/screenshot-to-bug/references/layout-assertions.md), including overlap, cut-off text and covered buttons. The tests run every snippet on a broken page and a fixed one.
 
 ## Limits
 

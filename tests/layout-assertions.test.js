@@ -15,6 +15,8 @@ const snippets = new Map(
 
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const pages = {
+  'Off the screen': (bad) =>
+    `<form style="display:flex"><select style="flex:none;width:${bad ? 360 : 200}px"></select><button>Save</button></form>`,
   'Sideways scroll': (bad) => `<div style="width:${bad ? 500 : 300}px">x</div>`,
   'Sticks out of its container': (bad) =>
     `<section aria-label="Order" style="width:150px"><span style="white-space:${bad ? 'nowrap' : 'normal'};overflow-wrap:anywhere">WINTER-CLEARANCE-MEMBERS-2026</span></section>`,
@@ -62,5 +64,15 @@ for (const [title, code] of snippets) {
       return true;
     });
     await runSnippet(code, pages[title](false));
+  });
+}
+
+// A fix that only hides the overflow leaves the content cut off, so it must not pass.
+const hiddenOverflow = ['form, section { overflow: hidden }', 'form, section { overflow-x: auto }', 'html, body { overflow-x: hidden }'];
+for (const title of ['Off the screen', 'Sticks out of its container']) {
+  test(`${title}: still fails when the overflow is only hidden`, async () => {
+    for (const css of hiddenOverflow) {
+      await assert.rejects(runSnippet(snippets.get(title), `<style>${css}</style>${pages[title](true)}`), /Received/, css);
+    }
   });
 }

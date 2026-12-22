@@ -2,4 +2,4 @@
 
 ## 0.1.0
 
-First version: the skill, the red/green checker, eight layout assertions, and the navbar demo.
+First version: the skill, the red/green checker, nine layout assertions, and the navbar demo.

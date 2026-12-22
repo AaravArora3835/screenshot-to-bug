@@ -1,12 +1,13 @@
 # Layout assertions
 
-Pick the row that matches the screenshot, then swap in real locators from the source code. Each assertion measures the page in a real browser and reports numbers you can compare with the picture.
+Pick the row that matches the screenshot, then swap in real locators from the source code. If several rows match, pick the one that measures the element the user complained about. Each assertion measures the page in a real browser and reports numbers you can compare with the picture.
 
 These need a real browser. jsdom, the usual environment for Jest and Vitest, has no layout engine, so every `getBoundingClientRect()` in it returns zeros.
 
 | The screenshot shows | Use |
 |---|---|
-| The page scrolls sideways, or content runs off the right edge | [Sideways scroll](#sideways-scroll) |
+| A button, link or text is missing or cut off at the edge of the screen | [Off the screen](#off-the-screen) |
+| The page scrolls sideways | [Sideways scroll](#sideways-scroll) |
 | Text or a box sticks out of its card | [Sticks out of its container](#sticks-out-of-its-container) |
 | Text ends in "..." or is cut off mid-word | [Cut-off text](#cut-off-text) |
 | Two things are drawn on top of each other | [Overlap](#overlap) |
@@ -16,6 +17,17 @@ These need a real browser. jsdom, the usual environment for Jest and Vitest, has
 | The wrong color, size or font | [Wrong style](#wrong-style) |
 
 Browsers place boxes at fractions of a pixel, so most of these allow 1px of rounding.
+
+In strict TypeScript, `boundingBox()` can be `null`, so write `(await locator.boundingBox())!`. In the image check, type the element as `(el: HTMLImageElement)`.
+
+## Off the screen
+
+```js
+const button = await page.getByRole('button', { name: 'Save' }).boundingBox();
+const screen = page.viewportSize();
+expect(button.x, 'left edge of the button').toBeGreaterThanOrEqual(0);
+expect(button.x + button.width, 'right edge of the button').toBeLessThanOrEqual(screen.width);
+```
 
 ## Sideways scroll
 
@@ -27,7 +39,7 @@ const { content, screen } = await page.evaluate(() => ({
 expect(content, 'page width').toBeLessThanOrEqual(screen);
 ```
 
-If the body has `overflow: hidden`, there is no scroll to measure. Compare the element with the viewport instead.
+This one is easy to fool. Hiding the overflow on a container makes it pass while the content is still cut off, so also check the element that sticks out with [Off the screen](#off-the-screen).
 
 ## Sticks out of its container
 
