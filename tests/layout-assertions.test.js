@@ -1,0 +1,66 @@
+// Runs every snippet in layout-assertions.md on a broken page, where it must fail
+// on an assertion, and on a fixed page, where it must pass.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { after, before, test } = require('node:test');
+
+const REPO = path.join(__dirname, '..');
+const { chromium, expect } = require(path.join(REPO, 'examples/navbar-overflow/node_modules/@playwright/test'));
+
+const guide = fs.readFileSync(path.join(REPO, 'skills/screenshot-to-bug/references/layout-assertions.md'), 'utf8');
+const snippets = new Map(
+  [...guide.matchAll(/^## (.+)\n+```js\n([\s\S]*?)```/gm)].map(([, title, code]) => [title, code])
+);
+
+const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+const pages = {
+  'Sideways scroll': (bad) => `<div style="width:${bad ? 500 : 300}px">x</div>`,
+  'Sticks out of its container': (bad) =>
+    `<section aria-label="Order" style="width:150px"><span style="white-space:${bad ? 'nowrap' : 'normal'};overflow-wrap:anywhere">WINTER-CLEARANCE-MEMBERS-2026</span></section>`,
+  'Cut-off text': (bad) =>
+    `<h1 style="width:${bad ? 120 : 380}px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:20px">Quarterly revenue report</h1>`,
+  Overlap: (bad) =>
+    `<span data-testid="price" style="position:absolute;left:0;width:80px">$20</span><span data-testid="badge" style="position:absolute;left:${bad ? 50 : 90}px;width:60px">Sale</span>`,
+  'Covered element': (bad) =>
+    `<button>Checkout</button><div style="position:fixed;${bad ? 'top' : 'bottom'}:0;left:0;right:0;height:60px;background:#ccc">Cookies</div>`,
+  Misaligned: (bad) =>
+    `<div style="display:flex;align-items:${bad ? 'flex-start' : 'center'}"><span>Total</span><span style="font-size:40px">$52.70</span></div>`,
+  'Broken image': (bad) => `<img alt="Avatar" width="40" height="40" src="${bad ? 'data:image/png;base64,AAAA' : PIXEL}">`,
+  'Wrong style': (bad) => `<div role="alert" style="background:${bad ? '#eee' : 'rgb(180, 35, 24)'}">Failed</div>`,
+};
+
+let browser;
+before(async () => (browser = await chromium.launch()));
+after(() => browser?.close());
+
+async function runSnippet(code, html) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 600 } });
+  try {
+    await page.setContent(`<!doctype html><body style="margin:0">${html}`);
+    const AsyncFunction = (async () => {}).constructor;
+    await new AsyncFunction('page', 'expect', code)(page, expect.configure({ timeout: 1000 }));
+  } finally {
+    await page.close();
+  }
+}
+
+test('every snippet in the guide has a test page, and the table links to it', () => {
+  assert.deepEqual([...snippets.keys()].sort(), Object.keys(pages).sort());
+  for (const title of snippets.keys()) {
+    assert.ok(guide.includes(`(#${title.toLowerCase().replaceAll(' ', '-')})`), title);
+  }
+});
+
+for (const [title, code] of snippets) {
+  test(`${title}: fails on the broken page and passes on the fixed one`, async () => {
+    await assert.rejects(runSnippet(code, pages[title](true)), (error) => {
+      const message = error.message.replace(/\x1b\[[0-9;]*m/g, '');
+      assert.match(message, /expect\(/);
+      assert.match(message, /Received/);
+      assert.doesNotMatch(message, /not found|strict mode|Matcher error/);
+      return true;
+    });
+    await runSnippet(code, pages[title](false));
+  });
+}

@@ -1,0 +1,98 @@
+# Layout assertions
+
+Pick the row that matches the screenshot, then swap in real locators from the source code. Each assertion measures the page in a real browser and reports numbers you can compare with the picture.
+
+These need a real browser. jsdom, the usual environment for Jest and Vitest, has no layout engine, so every `getBoundingClientRect()` in it returns zeros.
+
+| The screenshot shows | Use |
+|---|---|
+| The page scrolls sideways, or content runs off the right edge | [Sideways scroll](#sideways-scroll) |
+| Text or a box sticks out of its card | [Sticks out of its container](#sticks-out-of-its-container) |
+| Text ends in "..." or is cut off mid-word | [Cut-off text](#cut-off-text) |
+| Two things are drawn on top of each other | [Overlap](#overlap) |
+| A button is hidden under something or can't be tapped | [Covered element](#covered-element) |
+| Items that should line up don't | [Misaligned](#misaligned) |
+| A broken image icon or an empty box | [Broken image](#broken-image) |
+| The wrong color, size or font | [Wrong style](#wrong-style) |
+
+Browsers place boxes at fractions of a pixel, so most of these allow 1px of rounding.
+
+## Sideways scroll
+
+```js
+const { content, screen } = await page.evaluate(() => ({
+  content: document.documentElement.scrollWidth,
+  screen: document.documentElement.clientWidth,
+}));
+expect(content, 'page width').toBeLessThanOrEqual(screen);
+```
+
+If the body has `overflow: hidden`, there is no scroll to measure. Compare the element with the viewport instead.
+
+## Sticks out of its container
+
+```js
+const card = await page.getByRole('region', { name: 'Order' }).boundingBox();
+const code = await page.getByText('WINTER-CLEARANCE').boundingBox();
+expect(code.x + code.width, 'right edge of the code').toBeLessThanOrEqual(card.x + card.width + 1);
+```
+
+## Cut-off text
+
+```js
+const hidden = await page.getByRole('heading', { name: 'Quarterly' })
+  .evaluate((el) => el.scrollWidth - el.clientWidth);
+expect(hidden, 'pixels of text cut off').toBeLessThanOrEqual(1);
+```
+
+For text cut off at the bottom, use `scrollHeight - clientHeight`.
+
+## Overlap
+
+```js
+const a = await page.getByTestId('price').boundingBox();
+const b = await page.getByTestId('badge').boundingBox();
+const overlapX = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+const overlapY = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+expect(Math.min(overlapX, overlapY), 'pixels of overlap').toBeLessThanOrEqual(1);
+```
+
+## Covered element
+
+```js
+const button = page.getByRole('button', { name: 'Checkout' });
+await button.scrollIntoViewIfNeeded();
+const hit = await button.evaluate((el) => {
+  const box = el.getBoundingClientRect();
+  const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+  return el.contains(top) ? 'the button' : top?.outerHTML.slice(0, 80);
+});
+expect(hit, 'what a tap on the button hits').toBe('the button');
+```
+
+`toBeVisible()` passes for an element that another one covers, so it misses this bug.
+
+## Misaligned
+
+```js
+const label = await page.getByText('Total').boundingBox();
+const value = await page.getByText('$52.70').boundingBox();
+const offset = Math.abs(label.y + label.height / 2 - (value.y + value.height / 2));
+expect(offset, 'vertical distance between centers').toBeLessThanOrEqual(1);
+```
+
+## Broken image
+
+```js
+const image = page.getByRole('img', { name: 'Avatar' });
+await expect.poll(() => image.evaluate((el) => el.complete)).toBe(true);
+expect(await image.evaluate((el) => el.naturalWidth), 'loaded image width').toBeGreaterThan(0);
+```
+
+## Wrong style
+
+```js
+await expect(page.getByRole('alert')).toHaveCSS('background-color', 'rgb(180, 35, 24)');
+```
+
+Take the expected value from the design tokens or a similar component in the code. A color read off a screenshot is approximate.
