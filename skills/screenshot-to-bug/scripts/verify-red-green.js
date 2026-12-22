@@ -202,7 +202,7 @@ const splitNul = (text) => text.split('\0').filter(Boolean);
 function findRepo(file) {
   const root = git(path.dirname(file), ['rev-parse', '--show-toplevel'], { optional: true });
   if (!root) throw new CannotRun('This is not a git repository. Run git init and commit first.');
-  return fs.realpathSync(root.trim());
+  return fs.realpathSync.native(root.trim());
 }
 
 function readHead(root) {
@@ -416,7 +416,7 @@ function main() {
     missingElement: values['missing-element'],
     allowDirty: values['allow-dirty'],
   };
-  const testFile = fs.realpathSync(file);
+  const testFile = fs.realpathSync.native(file);
   if (step === 'red') red(testFile, options);
   else green(testFile, options);
 }

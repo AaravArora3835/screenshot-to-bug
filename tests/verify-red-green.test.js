@@ -26,7 +26,7 @@ function git(cwd, ...args) {
 
 // A copy of the demo app in its own git repository, removed when the test ends.
 function demo(t) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'screenshot-to-bug-test-')));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'screenshot-to-bug-test-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const name of ['index.html', 'styles.css', 'package.json', 'playwright.config.js', 'tests']) {
     fs.cpSync(path.join(DEMO, name), path.join(dir, name), { recursive: true });

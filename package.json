@@ -5,7 +5,7 @@
   "license": "MIT",
   "engines": { "node": ">=20" },
   "scripts": {
-    "setup": "npm --prefix examples/navbar-overflow install && npm --prefix examples/navbar-overflow exec playwright install chromium",
-    "test": "node --test tests/*.test.js"
+    "setup": "cd examples/navbar-overflow && npm ci && npx playwright install --with-deps chromium",
+    "test": "node --test tests/verify-red-green.test.js tests/layout-assertions.test.js"
   }
 }
