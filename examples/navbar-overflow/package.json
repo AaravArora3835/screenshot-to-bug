@@ -1,0 +1,7 @@
+{
+  "name": "navbar-overflow",
+  "private": true,
+  "description": "A page with one deliberate layout bug, for trying and testing screenshot-to-bug",
+  "scripts": { "test": "playwright test" },
+  "devDependencies": { "@playwright/test": "1.63.0" }
+}

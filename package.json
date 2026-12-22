@@ -1,0 +1,11 @@
+{
+  "name": "screenshot-to-bug-dev",
+  "private": true,
+  "description": "Development scripts for this repository. The skill itself has no npm dependencies.",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "setup": "npm --prefix examples/navbar-overflow install && npm --prefix examples/navbar-overflow exec playwright install chromium",
+    "test": "node --test tests/*.test.js"
+  }
+}

@@ -1,0 +1,12 @@
+--- a/styles.css
++++ b/styles.css
+@@ -30,3 +30,9 @@
+ main { max-width: 640px; padding: 40px 20px; }
+ h1 { margin: 0 0 12px; font-size: 32px; line-height: 1.15; }
+ p { margin: 0; }
++
++@media (max-width: 520px) {
++  .navbar { flex-wrap: wrap; row-gap: 10px; }
++  .links { order: 3; width: 100%; margin-left: 0; }
++  .signup { margin-left: auto; }
++}
