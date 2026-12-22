@@ -6,9 +6,9 @@
 
 Give your coding agent a screenshot of a broken page. It writes a Playwright test that fails because of that bug, fixes the page, and has to pass the same test it failed.
 
-![The checker confirms that the test fails on the broken navbar, then passes after the fix](docs/demo.gif)
+![A bug screenshot with a missing Save button, the failing test, the fix, the passing test, and the page with the button back](docs/demo.gif)
 
-The recording shows the checker running on the [demo page](examples/navbar-overflow) in this repo. The Sign up button ends at 470px on a screen that is 390px wide. The exact number depends on the fonts on your machine.
+This replays a real run: a Claude agent fixing a bug in a rental tracker app, with made-up data. The commands and output are shortened and the waiting is cut out.
 
 ## Install
 
@@ -70,7 +70,7 @@ Each of these has a test in [tests/verify-red-green.test.js](tests/verify-red-gr
 git clone https://github.com/AaravArora3835/screenshot-to-bug
 ```
 
-Then follow the steps in [examples/navbar-overflow](examples/navbar-overflow).
+Then follow the steps in [examples/navbar-overflow](examples/navbar-overflow). It's a page whose Sign up button runs off the side of a phone screen.
 
 The skill also includes [assertions for nine kinds of layout bug](skills/screenshot-to-bug/references/layout-assertions.md), including overlap, cut-off text and covered buttons. The tests run every snippet on a broken page and a fixed one.
 
