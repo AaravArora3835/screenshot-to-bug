@@ -78,6 +78,7 @@ The skill also includes [assertions for nine kinds of layout bug](skills/screens
 
 - The checker can't tell whether the test matches your screenshot. Look at `before.png` yourself.
 - It can't stop an agent that ignores the skill. It only refuses to confirm the result.
+- Green lists every file that changed after red. If a test helper is on that list, check that the fix isn't just a change to the test setup.
 - Your Playwright tests have to run locally, and the project has to be a git repository.
 - Nobody has measured yet whether this beats asking an agent to "write a failing test first". That comparison is the next thing to do.
 

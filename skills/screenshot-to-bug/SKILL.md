@@ -36,6 +36,8 @@ Don't edit app code yet.
 
 Open the page at that viewport with Playwright, take a screenshot, and compare it with the user's. A wrong route, wrong width or missing data shows up here, before it can produce a misleading test.
 
+The easiest way is a throwaway spec in the project's test folder, because it reuses the dev server and login from the Playwright config. Set `deviceScaleFactor` to the ratio from step 1 so the two images are the same size, and delete the file afterwards.
+
 If the two don't match, change one thing at a time: width, route, login state, length of the content, browser. If you still can't see the bug after a few tries, stop and tell the user what you tried and what you need from them. Don't write a test for a bug you haven't seen.
 
 ## 4. Write the failing test
@@ -51,13 +53,14 @@ For locators, use `getByRole`, `getByText`, `getByLabel` or an existing `data-te
 Then run:
 
 ```bash
-node "<skill-dir>/scripts/verify-red-green.js" red path/to/bug.spec.js
+node "<skill-dir>/scripts/verify-red-green.js" red path/to/bug.spec.js --screenshot path/to/user-screenshot.png
 ```
 
-It runs the test three times and refuses it if it passes, if it is flaky, or if something other than the assertion failed it. When it refuses, fix the test and run it again. When it confirms, open `before.png` at the path it prints and check that the picture and the numbers match the user's screenshot. The script can't check that part.
+It runs the test three times and refuses it if it passes, if it is flaky, or if something other than the assertion failed it. When it refuses, fix the test and run it again. When it confirms, open `before.png` at the path it prints and check that the picture and the numbers match the user's screenshot. The script can't check that part. The test runs at the config's pixel ratio, so `before.png` may be smaller than the user's image, and the numbers are in CSS pixels.
 
 Options for `red`:
 
+- `--screenshot <file>` to put the user's image on the comparison page. Leave it out if you only have the image in the chat
 - `--missing-element` when the bug is that an element isn't there
 - `--project <name>` to use one browser from a config that has several
 - `--allow-dirty` when the user already had uncommitted work. Ask first. If the uncommitted edits are yours, undo them
@@ -66,22 +69,27 @@ Options for `red`:
 
 Make the smallest change that removes the cause. Leave the test and the Playwright config as they are, because the script refuses a fix if either one changed. If the test itself was wrong, undo the fix, correct the test and go back to step 4.
 
+Try the page with the longest text the app can hold, such as a long name or address, before you settle on a fix. A layout that fits the test data can break again on real data.
+
 Watch for changes that only hide the symptom. `overflow: hidden` on the body removes the scrollbar, and the button is still cut off.
 
 ```bash
 node "<skill-dir>/scripts/verify-red-green.js" green path/to/bug.spec.js
 ```
 
-Open `after.png` and look for anything the fix broke nearby. Then check the page at a few other widths, on both sides of any breakpoint you added, and run the rest of the test suite.
+Open `after.png` and look for anything the fix broke nearby. Then check the page at a few other widths, including both sides of every breakpoint that affects this element, and run the rest of the test suite.
+
+Search the code for the same pattern on other pages. If the bug is there too, tell the user and let them decide whether to fix it now.
 
 ## 6. Report
 
 Tell the user, briefly:
 
 - the cause, with file and line
-- the test's path and what it measured before and after
+- the test's path, and the numbers it failed with before the fix
 - what you changed
-- where `compare.html` is, so they can see both screenshots side by side
+- where `compare.html` is, so they can see the screenshots side by side
+- any other page that has the same bug
 - which widths, browsers and pages you did not check
 
 If either check never confirmed, say so and don't call the bug fixed.
