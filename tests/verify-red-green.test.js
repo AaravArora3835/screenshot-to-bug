@@ -237,6 +237,23 @@ test('reports setup problems with exit code 2', (t) => {
   cannotRun(app.check('red', SPEC), /not a git repository/);
 });
 
+test('puts the reported screenshot on the comparison page', (t) => {
+  const app = demo(t);
+  const compare = '.bug-proof/navbar-overflow/compare.html';
+  cannotRun(app.check('red', SPEC, '--repeat', '1', '--screenshot', 'styles.css'), /Not an image file/);
+  confirmed(app.check('red', SPEC, '--repeat', '1', '--screenshot', path.join(DEMO, 'bug.png')), /RED/);
+  app.fix();
+  confirmed(app.check('green', SPEC, '--repeat', '1'), /GREEN/);
+  assert.ok(isPng(path.join(app.dir, '.bug-proof/navbar-overflow/reported.png')));
+  assert.match(app.read(compare), /reported\.png[\s\S]*before\.png[\s\S]*after\.png/);
+});
+
+test('green rejects options that only work with red', (t) => {
+  const app = demo(t);
+  cannotRun(app.check('green', SPEC, '--project', 'phone'), /--project only works with red/);
+  cannotRun(app.check('green', SPEC, '--allow-dirty'), /--allow-dirty only works with red/);
+});
+
 test('leaves no temporary config behind', (t) => {
   const app = demo(t);
   app.check('red', SPEC, '--repeat', '1');

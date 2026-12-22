@@ -11,7 +11,7 @@
  * green The test must pass on every run. The test and the Playwright config must be
  *       the same as they were at red, and something else must have changed.
  *
- * Screenshots go to .bug-proof/<test name>/before.png and after.png.
+ * Screenshots go to .bug-proof/<test name>/, with a compare.html that shows them side by side.
  *
  * Exit codes: 0 confirmed, 1 refused, 2 the check could not run.
  * Needs Node 20+, git, and @playwright/test in the project. No other packages.
@@ -263,12 +263,22 @@ function saveImage(root, testPath, fileName, image) {
   return toPosix(path.relative(root, path.join(dir, fileName)));
 }
 
-function saveComparison(root, testPath, name, message) {
+// Copies the user's own screenshot next to ours, so the comparison page can show it.
+function saveReported(root, testPath, file) {
+  const ext = path.extname(file).toLowerCase();
+  if (!['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext)) throw new CannotRun(`Not an image file: ${file}`);
+  if (!fs.existsSync(file)) throw new CannotRun(`No such screenshot: ${file}`);
+  saveImage(root, testPath, `reported${ext}`, fs.readFileSync(file));
+  return `reported${ext}`;
+}
+
+function saveComparison(root, testPath, name, message, reported) {
   const escape = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
   const html = `<!doctype html><meta charset="utf-8"><title>${escape(name)}</title>
 <style>body{font:15px/1.5 system-ui,sans-serif;margin:24px;color:#222}main{display:flex;gap:24px;align-items:flex-start}
 figure{margin:0;flex:1;min-width:0}img{max-width:100%;border:1px solid #ccc}pre{background:#f4f4f4;padding:12px;overflow:auto}</style>
-<h1>${escape(name)}</h1><main><figure><figcaption>Before</figcaption><img src="before.png" alt="Before the fix"></figure>
+<h1>${escape(name)}</h1><main>${reported ? `<figure><figcaption>Reported</figcaption><img src="${reported}" alt="The screenshot in the bug report"></figure>` : ''}
+<figure><figcaption>Before</figcaption><img src="before.png" alt="Before the fix"></figure>
 <figure><figcaption>After</figcaption><img src="after.png" alt="After the fix"></figure></main>
 <h2>Failure before the fix</h2><pre>${escape(message)}</pre>`;
   return saveImage(root, testPath, 'compare.html', html);
@@ -327,11 +337,13 @@ function red(testFile, options) {
   }
 
   const image = saveImage(root, testPath, 'before.png', images.get(firstName));
+  const reported = options.screenshot && saveReported(root, testPath, options.screenshot);
   fs.mkdirSync(path.dirname(state), { recursive: true });
   fs.writeFileSync(
     state,
     JSON.stringify({
       projects: options.projects,
+      reported,
       configPath,
       frozen: { [testPath]: hashFile(root, testPath), [configPath]: hashFile(root, configPath) },
       failures,
@@ -381,7 +393,7 @@ function green(testFile, { repeat }) {
   if (!results.has(firstName)) throw new Refused(`"${firstName}" failed at red but did not run this time.`);
 
   const image = saveImage(root, testPath, 'after.png', images.get(firstName));
-  const comparison = image && saveComparison(root, testPath, firstName, saved.failures[firstName]);
+  const comparison = image && saveComparison(root, testPath, firstName, saved.failures[firstName], saved.reported);
 
   console.log(`GREEN confirmed: passed ${repeat} of ${repeat} runs. The test is unchanged since red.`);
   for (const name of Object.keys(saved.failures)) console.log(`  ${name}`);
@@ -392,6 +404,7 @@ function green(testFile, { repeat }) {
 const USAGE = `Usage: node verify-red-green.js <red|green> <test file> [options]
 
   --repeat <n>        runs per check (default 3)
+  --screenshot <file> red only: the user's screenshot, shown on the comparison page
   --project <name>    red only: use one Playwright project; green reuses it
   --missing-element   red only: the bug is that an element is absent
   --allow-dirty       red only: uncommitted edits were there before this bug hunt`;
@@ -401,6 +414,7 @@ function main() {
     allowPositionals: true,
     options: {
       repeat: { type: 'string', default: '3' },
+      screenshot: { type: 'string' },
       project: { type: 'string', multiple: true, default: [] },
       'missing-element': { type: 'boolean', default: false },
       'allow-dirty': { type: 'boolean', default: false },
@@ -414,9 +428,12 @@ function main() {
   if (!['red', 'green'].includes(step) || !file || positionals.length > 2) throw new CannotRun(USAGE);
   if (!Number.isInteger(repeat) || repeat < 1) throw new CannotRun('--repeat must be a whole number, 1 or more.');
   if (!fs.existsSync(file)) throw new CannotRun(`No such test file: ${file}`);
+  const redOnly = ['screenshot', 'project', 'missing-element', 'allow-dirty'].filter((name) => values[name]?.length || values[name] === true);
+  if (step === 'green' && redOnly.length) throw new CannotRun(`--${redOnly[0]} only works with red. Green reuses what red was given.`);
 
   const options = {
     repeat,
+    screenshot: values.screenshot,
     projects: values.project,
     missingElement: values['missing-element'],
     allowDirty: values['allow-dirty'],
