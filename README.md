@@ -1,0 +1,99 @@
+# Screenshot to bug
+
+[![Tests](https://github.com/AaravArora3835/screenshot-to-bug/actions/workflows/test.yml/badge.svg)](https://github.com/AaravArora3835/screenshot-to-bug/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Installs into Claude Code, Codex and Cursor](https://img.shields.io/badge/installs%20into-Claude%20Code%20%7C%20Codex%20%7C%20Cursor-12303a)](#install)
+
+Give your coding agent a screenshot of a broken page. It writes a Playwright test that fails because of that bug, fixes the page, and has to pass the same test it failed.
+
+![The checker confirms that the test fails on the broken navbar, then passes after the fix](docs/demo.gif)
+
+The recording shows the checker running on the [demo page](examples/navbar-overflow) in this repo. The Sign up button ends at 470px on a screen that is 390px wide.
+
+## Install
+
+For Claude Code, Codex and Cursor:
+
+```bash
+npx skills add AaravArora3835/screenshot-to-bug
+```
+
+As a Claude Code plugin:
+
+```
+/plugin marketplace add AaravArora3835/screenshot-to-bug
+/plugin install screenshot-to-bug@aaravarora3835
+```
+
+You need Node 20 or later, git, and a web project that uses `@playwright/test`. The skill has no other dependencies.
+
+## Use it
+
+Attach a screenshot and say what's wrong:
+
+> The Sign up button is cut off on my phone. Fix it.
+
+The skill should start by itself. To call it by name, type `/screenshot-to-bug` in Claude Code (`/screenshot-to-bug:screenshot-to-bug` if you installed the plugin) or `$screenshot-to-bug` in Codex.
+
+## Why
+
+Coding agents can edit CSS and tell you a layout bug is fixed without ever having seen it happen. Asking for a test helps, but a test written after the fix may pass on the broken page too. A test can also fail for a reason that has nothing to do with the bug, such as a wrong selector or a server that isn't running.
+
+## How it works
+
+1. The agent reads the screenshot, works out the screen width, and searches your code for the text it can see.
+2. It opens the page at that width and checks that the bug is there.
+3. It writes a normal Playwright test for the symptom and runs `verify-red-green.js red`.
+4. Once red is confirmed, it fixes the page and runs `verify-red-green.js green`.
+5. You get the test, the fix, and a page with the before and after screenshots side by side. The screenshots go in `.bug-proof/`, which git ignores.
+
+The agent does the reading and the fixing. [verify-red-green.js](skills/screenshot-to-bug/scripts/verify-red-green.js) decides whether red and green count. It runs the test three times each way through your own Playwright config, so your dev server, login setup and browser projects still apply.
+
+It won't confirm red if:
+
+- the test passes, or only fails some of the time
+- the test failed because of a wrong selector, a timeout, a crash, a dead server or a comparison with `null`
+- other files already had uncommitted edits (there's an option for your own unfinished work)
+- the test uses `nth-child`, XPath, `div > div` chains or generated class names
+
+It won't confirm green if:
+
+- red was never confirmed
+- the test or the Playwright config changed after red
+- nothing else changed, or the test still fails
+
+Each of these has a test in [tests/verify-red-green.test.js](tests/verify-red-green.test.js), which runs the checker in a real browser.
+
+## Try the demo
+
+```bash
+git clone https://github.com/AaravArora3835/screenshot-to-bug
+```
+
+Then follow the steps in [examples/navbar-overflow](examples/navbar-overflow).
+
+The skill also includes [assertions for eight kinds of layout bug](skills/screenshot-to-bug/references/layout-assertions.md), including overlap, cut-off text and covered buttons. The tests run every snippet on a broken page and a fixed one.
+
+## Limits
+
+- The checker can't tell whether the test matches your screenshot. Look at `before.png` yourself.
+- It can't stop an agent that ignores the skill. It only refuses to confirm the result.
+- Your Playwright tests have to run locally, and the project has to be a git repository.
+- Nobody has measured yet whether this beats asking an agent to "write a failing test first". That comparison is the next thing to do.
+
+## Similar projects
+
+[screenshot-to-verified-fix](https://github.com/susmogus228/screenshot-to-verified-fix) starts from the same idea. It describes the bug in a JSON file and generates a standalone test for local pages without a login, and it checks several screen widths automatically, which this skill leaves to the agent. [RepFix](https://github.com/xkyota/RepFix) records red and green evidence for any kind of bug.
+
+## Development
+
+```bash
+npm run setup
+npm test
+```
+
+If the checker accepts a test it should have refused, please open an issue with the test and the output.
+
+## License
+
+[MIT](LICENSE)
