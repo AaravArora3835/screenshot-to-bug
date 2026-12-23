@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+- After the test passes, green takes your fix out, makes sure the test fails again, and puts the fix back. Before this, it could confirm a fix that had nothing to do with the bug, as long as something else fixed the page at the same time.
+- If the script gets killed while the fix is out, the next run puts it back. It won't overwrite anything you edited in between.
+- New `--skip-undo` option for apps you build by hand.
+- The check for a button that's off the screen now also fails if the button ends up under something, even something invisible.
+
 ## 0.1.1
 
 Both of these came from comments on r/ClaudeCode.

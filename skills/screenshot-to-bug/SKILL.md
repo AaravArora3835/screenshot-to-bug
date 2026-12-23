@@ -77,6 +77,10 @@ Watch for changes that only hide the symptom. `overflow: hidden` on the body rem
 node "<skill-dir>/scripts/verify-red-green.js" green path/to/bug.spec.js
 ```
 
+When the test passes, the script undoes everything that changed since red, checks that the test fails again, and puts the changes back. That shows your fix is what made it pass. Don't edit files while it runs, and give the command a long time limit, since it runs the test six times. If it does get cut off, run it again before you do anything else, because the fix may still be undone. The next run puts it back first.
+
+If it refuses because the test passed with the fix undone, something else changed the page. Find out what it was before you go on. Use `--skip-undo` only when the app is served from a build that you make by hand, since undoing source files can't change that page. If you use it, tell the user that this part wasn't checked.
+
 Open `after.png` and look for anything the fix broke nearby. Then check the page at a few other widths, including both sides of every breakpoint that affects this element, and run the rest of the test suite.
 
 Search the code for the same pattern on other pages. If the bug is there too, tell the user and let them decide whether to fix it now.

@@ -44,10 +44,10 @@ Coding agents can edit CSS and tell you a layout bug is fixed without ever havin
 1. The agent reads the screenshot, works out the screen width, and searches your code for the text it can see.
 2. It opens the page at that width and checks that the bug is there.
 3. It writes a normal Playwright test for the symptom and runs `verify-red-green.js red`.
-4. Once red is confirmed, it fixes the page and runs `verify-red-green.js green`.
+4. Once red is confirmed, it fixes the page and runs `verify-red-green.js green`. That also takes the fix back out for a few seconds to make sure the test fails again without it.
 5. You get the test, the fix, and a page with the before and after screenshots side by side. The screenshots go in `.bug-proof/`, which git ignores.
 
-The agent does the reading and the fixing. [verify-red-green.js](skills/screenshot-to-bug/scripts/verify-red-green.js) decides whether red and green count. It runs the test three times each way through your own Playwright config, so your dev server, login setup and browser projects still apply.
+The agent does the reading and the fixing. [verify-red-green.js](skills/screenshot-to-bug/scripts/verify-red-green.js) decides whether red and green count. It runs the test three times at each step through your own Playwright config, so your dev server, login setup and browser projects still apply.
 
 It won't confirm red if:
 
@@ -61,6 +61,7 @@ It won't confirm green if:
 - red was never confirmed
 - the test or the Playwright config changed after red
 - nothing else changed, or the test still fails
+- the test still passes with the fix taken out, which means something else made it pass
 
 Each of these has a test in [tests/verify-red-green.test.js](tests/verify-red-green.test.js), which runs the checker in a real browser.
 
@@ -79,6 +80,8 @@ The skill also includes [assertions for nine kinds of layout bug](skills/screens
 - The checker can't tell whether the test matches your screenshot. Look at `before.png` yourself.
 - If red failed on the URL, the title or some text, you get a warning, but it still counts. A plain comparison like `expect(a).toBe(b)` doesn't say what it measured, so there's no warning for those.
 - It can't stop an agent that ignores the skill. It only refuses to confirm the result.
+- Your fix is gone from your files for a few seconds while green checks the page without it. If the script gets killed right then, run it again and it puts the fix back.
+- If you build the app by hand and test that build, taking the fix out of the source doesn't change the page. Use `--skip-undo` there. The result will say that part wasn't checked.
 - Green lists every file that changed after red. If a test helper is on that list, check that the fix isn't just a change to the test setup.
 - Your Playwright tests have to run locally, and the project has to be a git repository.
 - Nobody has measured yet whether this beats asking an agent to "write a failing test first". That comparison is the next thing to do.
