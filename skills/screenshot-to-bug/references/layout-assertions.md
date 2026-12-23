@@ -27,9 +27,15 @@ const button = page.getByRole('button', { name: 'Save' });
 const box = await button.boundingBox();
 expect(box.x + box.width, 'right edge of the button').toBeLessThanOrEqual(page.viewportSize().width);
 await expect(button, 'the whole button is showing').toBeInViewport({ ratio: 1 });
+const hit = await button.evaluate((el) => {
+  const box = el.getBoundingClientRect();
+  const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+  return el.contains(top) ? 'the button' : top?.outerHTML.slice(0, 80);
+});
+expect(hit, 'what a tap on the button hits').toBe('the button');
 ```
 
-The first check gives you a number to compare with the screenshot. The second one also catches a button that is on the screen but cut off by a box around it.
+The first check gives you a number to compare with the screenshot. The second one also catches a button that is on the screen but cut off by a box around it. The last one is there for the fix: a button can move back onto the screen and end up under a footer or an invisible overlay, and the first two checks still pass.
 
 If the element is further down the page, scroll down to it first with `window.scrollTo(0, y)`. Don't click it or call `scrollIntoViewIfNeeded()` before the check. Both can scroll sideways to reach the button, and then the check passes on the broken page.
 
@@ -87,6 +93,8 @@ expect(hit, 'what a tap on the button hits').toBe('the button');
 ```
 
 `toBeVisible()` passes for an element that another one covers, so it misses this bug.
+
+For a button inside a web component, `hit` is the component's own tag or the text in its slot, even when nothing covers it. Compare with that instead of `'the button'`.
 
 ## Misaligned
 

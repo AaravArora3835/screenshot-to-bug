@@ -82,6 +82,18 @@ test('Off the screen: fails when a box clips the button on the screen', async ()
   await assert.rejects(runSnippet(snippets.get('Off the screen'), clipped), /toBeInViewport/);
 });
 
+// The button is on the screen and in one piece here, so only the last check can catch these.
+const covers = {
+  'an invisible overlay': 'inset:0',
+  'a sticky footer': 'bottom:0;left:0;right:0;height:60px;background:#ccc',
+};
+for (const [name, style] of Object.entries(covers)) {
+  test(`Off the screen: fails when the button ends up under ${name}`, async () => {
+    const covered = `<button style="position:fixed;bottom:10px;left:10px">Save</button><div style="position:fixed;${style}"></div>`;
+    await assert.rejects(runSnippet(snippets.get('Off the screen'), covered), /what a tap on the button hits/);
+  });
+}
+
 // The guide says not to do these before the check. This shows why.
 for (const action of ['click', 'scrollIntoViewIfNeeded']) {
   test(`Off the screen: ${action}() first would hide the bug`, async () => {
