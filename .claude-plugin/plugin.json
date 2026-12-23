@@ -1,7 +1,7 @@
 {
   "name": "screenshot-to-bug",
   "displayName": "Screenshot to bug",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Turns a screenshot of a broken web page into a Playwright test that fails because of the bug, then checks the fix against that same test.",
   "author": {
     "name": "Aarav Arora",

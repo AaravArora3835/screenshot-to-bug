@@ -56,7 +56,7 @@ Then run:
 node "<skill-dir>/scripts/verify-red-green.js" red path/to/bug.spec.js --screenshot path/to/user-screenshot.png
 ```
 
-It runs the test three times and refuses it if it passes, if it is flaky, or if something other than the assertion failed it. When it refuses, fix the test and run it again. When it confirms, open `before.png` at the path it prints and check that the picture and the numbers match the user's screenshot. The script can't check that part. The test runs at the config's pixel ratio, so `before.png` may be smaller than the user's image, and the numbers are in CSS pixels.
+It runs the test three times and refuses it if it passes, if it is flaky, or if something other than the assertion failed it. When it refuses, fix the test and run it again. When it prints a warning, the test failed on something like the URL or the text, so check that it opened the right page and measures the bug. When it confirms, open `before.png` at the path it prints and check that the picture and the numbers match the user's screenshot. The script can't check that part. The test runs at the config's pixel ratio, so `before.png` may be smaller than the user's image, and the numbers are in CSS pixels.
 
 Options for `red`:
 

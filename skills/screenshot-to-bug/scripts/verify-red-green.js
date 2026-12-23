@@ -187,6 +187,17 @@ function classify({ status, message }) {
   return ['assertion'];
 }
 
+// Playwright checks that look at the page the way a user sees it.
+const VISUAL_CHECKS = ['toBeVisible', 'toBeHidden', 'toBeInViewport', 'toHaveCSS', 'toHaveScreenshot'];
+
+// Returns the name of the check that failed if it says nothing about layout, such as
+// toHaveURL. Plain comparisons like expect(width).toBe(390) don't say what was measured,
+// so those return null.
+function nonVisualCheck(message) {
+  const name = message.match(/expect\((?:page|locator|response|apiResponse)\)(?:\.not)?\.(\w+)/)?.[1];
+  return name && !VISUAL_CHECKS.includes(name) ? name : null;
+}
+
 // --- What changed? (git) -------------------------------------------------------
 
 function git(cwd, args, { optional = false } = {}) {
@@ -352,7 +363,16 @@ function red(testFile, options) {
   );
 
   console.log(`RED confirmed: failed ${options.repeat} of ${options.repeat} runs on a real assertion.`);
-  for (const [name, message] of Object.entries(failures)) console.log(`  ${name}\n${indent(message)}`);
+  for (const [name, message] of Object.entries(failures)) {
+    console.log(`  ${name}\n${indent(message)}`);
+    const check = options.missingElement ? null : nonVisualCheck(message);
+    if (check) {
+      console.log(
+        `WARNING: "${name}" failed on ${check}, which doesn't measure layout. Make sure this is ` +
+          'the bug in the screenshot and the test opened the right page.'
+      );
+    }
+  }
   if (image) console.log(`Screenshot: ${image}`);
   console.log('You can edit app code now. Do not change the test or the Playwright config.');
 }

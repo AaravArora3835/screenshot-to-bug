@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+Both of these came from comments on r/ClaudeCode.
+
+- The check for a button that's off the screen now uses `toBeInViewport({ ratio: 1 })` too. The old one missed a button cut off by a box around it.
+- Red prints a warning when the test failed on something that isn't layout, like the URL.
+
 ## 0.1.0
 
 First version: the skill, the red/green checker, nine layout assertions, and the navbar demo.

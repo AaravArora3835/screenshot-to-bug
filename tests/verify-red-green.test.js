@@ -161,6 +161,34 @@ test('red accepts a missing element only when told that is the bug', (t) => {
   confirmed(app.check('red', 'tests/missing.spec.js', '--repeat', '1', '--missing-element'), /RED confirmed/);
 });
 
+const unrelated = {
+  toHaveURL: 'await expect(page).toHaveURL(/dashboard/);',
+  toHaveTitle: "await expect(page).toHaveTitle('Dashboard');",
+  toHaveText: "await expect(page.getByRole('heading')).toHaveText('Dashboard');",
+};
+for (const [check, body] of Object.entries(unrelated)) {
+  test(`red warns when the test failed on ${check}`, (t) => {
+    const app = demo(t);
+    app.write('tests/unrelated.spec.js', spec(body));
+    confirmed(app.check('red', 'tests/unrelated.spec.js', '--repeat', '1'), new RegExp(`WARNING: "a test" failed on ${check},`));
+  });
+}
+
+const visual = {
+  toBeInViewport: "await expect(page.getByRole('link', { name: 'Sign up free' })).toBeInViewport({ ratio: 1 });",
+  toHaveCSS: "await expect(page.getByRole('heading')).toHaveCSS('color', 'rgb(1, 2, 3)');",
+  'a measured number': "expect((await page.getByRole('link', { name: 'Sign up free' }).boundingBox()).x).toBeLessThan(10);",
+};
+for (const [check, body] of Object.entries(visual)) {
+  test(`red does not warn when the test failed on ${check}`, (t) => {
+    const app = demo(t);
+    app.write('tests/visual.spec.js', spec(body));
+    const result = app.check('red', 'tests/visual.spec.js', '--repeat', '1');
+    confirmed(result, /RED confirmed/);
+    assert.doesNotMatch(result.stdout, /WARNING/);
+  });
+}
+
 test('red refuses a flaky test', (t) => {
   const app = demo(t);
   app.write('tests/flaky.spec.js', spec('expect(test.info().repeatEachIndex).toBe(0);'));
