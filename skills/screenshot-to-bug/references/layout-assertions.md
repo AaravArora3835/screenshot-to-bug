@@ -23,11 +23,15 @@ In strict TypeScript, `boundingBox()` can be `null`, so write `(await locator.bo
 ## Off the screen
 
 ```js
-const button = await page.getByRole('button', { name: 'Save' }).boundingBox();
-const screen = page.viewportSize();
-expect(button.x, 'left edge of the button').toBeGreaterThanOrEqual(0);
-expect(button.x + button.width, 'right edge of the button').toBeLessThanOrEqual(screen.width);
+const button = page.getByRole('button', { name: 'Save' });
+const box = await button.boundingBox();
+expect(box.x + box.width, 'right edge of the button').toBeLessThanOrEqual(page.viewportSize().width);
+await expect(button, 'the whole button is showing').toBeInViewport({ ratio: 1 });
 ```
+
+The first check gives you a number to compare with the screenshot. The second one also catches a button that is on the screen but cut off by a box around it.
+
+If the element is further down the page, scroll down to it first with `window.scrollTo(0, y)`. Don't click it or call `scrollIntoViewIfNeeded()` before the check. Both can scroll sideways to reach the button, and then the check passes on the broken page.
 
 ## Sideways scroll
 

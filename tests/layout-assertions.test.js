@@ -76,3 +76,24 @@ for (const title of ['Off the screen', 'Sticks out of its container']) {
     }
   });
 }
+
+test('Off the screen: fails when a box clips the button on the screen', async () => {
+  const clipped = `<form style="display:flex;width:200px;overflow:hidden"><select style="flex:none;width:220px"></select><button>Save</button></form>`;
+  await assert.rejects(runSnippet(snippets.get('Off the screen'), clipped), /toBeInViewport/);
+});
+
+// The guide says not to do these before the check. This shows why.
+for (const action of ['click', 'scrollIntoViewIfNeeded']) {
+  test(`Off the screen: ${action}() first would hide the bug`, async () => {
+    const broken = `<form style="display:flex;overflow:hidden"><select style="flex:none;width:360px"></select><button type="button" style="flex:none;width:80px">Save</button></form>`;
+    const check = "await expect(page.getByRole('button', { name: 'Save' })).toBeInViewport({ ratio: 1 });";
+    await assert.rejects(runSnippet(check, broken), /toBeInViewport/);
+    await runSnippet(`await page.getByRole('button', { name: 'Save' }).${action}();\n${check}`, broken);
+  });
+}
+
+test('Off the screen: passes at fractional positions', async () => {
+  for (const offset of [0.3, 0.5, 10.7]) {
+    await runSnippet(snippets.get('Off the screen'), `<button style="margin-left:${offset}px;width:80.4px">Save</button>`);
+  }
+});
