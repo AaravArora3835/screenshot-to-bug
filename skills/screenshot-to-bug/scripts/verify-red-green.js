@@ -9,7 +9,8 @@
  *       values and they did not match. Wrong selectors, dead servers and typos also
  *       make a test fail, so those are refused.
  * green The test must pass on every run. The test and the Playwright config must be
- *       the same as they were at red, and something else must have changed.
+ *       the same as they were at red, and something else must have changed. Then it
+ *       undoes those changes, checks that the test fails again, and puts them back.
  *
  * Screenshots go to .bug-proof/<test name>/, with a compare.html that shows them side by side.
  *
@@ -200,12 +201,13 @@ function nonVisualCheck(message) {
 
 // --- What changed? (git) -------------------------------------------------------
 
-function git(cwd, args, { optional = false } = {}) {
-  const run = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  if (run.error) throw new CannotRun('git is not installed.');
+function git(cwd, args, { optional = false, encoding = 'utf8' } = {}) {
+  const run = spawnSync('git', args, { cwd, encoding, maxBuffer: 64 * 1024 * 1024 });
+  if (run.error?.code === 'ENOENT') throw new CannotRun('git is not installed.');
+  if (run.error) throw new CannotRun(`git ${args[0]} failed: ${run.error.message}`);
   if (run.status === 0) return run.stdout;
   if (optional) return null;
-  throw new CannotRun(`git ${args[0]} failed: ${run.stderr.trim()}`);
+  throw new CannotRun(`git ${args[0]} failed: ${String(run.stderr).trim()}`);
 }
 
 const splitNul = (text) => text.split('\0').filter(Boolean);
@@ -222,21 +224,32 @@ function readHead(root) {
   return head.trim();
 }
 
-// Git's hash of a file on disk, or null if the file is not there.
-function hashFile(root, file) {
+// Git's hash of a file on disk, or null if the file is not there. With store, git also
+// keeps the contents, so green can bring back a version that was never committed.
+function hashFile(root, file, { store = false } = {}) {
   const full = path.join(root, file);
   if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return null;
-  return git(root, ['hash-object', '--', file]).trim();
+  return git(root, ['hash-object', ...(store ? ['-w'] : []), '--', file]).trim();
 }
 
 const editedFiles = (root) => splitNul(git(root, ['diff', '--name-only', '-z', 'HEAD']));
-const newFiles = (root) => splitNul(git(root, ['ls-files', '--others', '--exclude-standard', '-z']));
+// A run that was killed can leave our temporary config behind. That is not a change to the app.
+const newFiles = (root) =>
+  splitNul(git(root, ['ls-files', '--others', '--exclude-standard', '-z'])).filter(
+    (file) => !path.basename(file).startsWith(WRAPPER_NAME)
+  );
 
 // The commit we are on, plus a hash of every file that differs from it.
-function takeSnapshot(root) {
+function takeSnapshot(root, options) {
   const uncommitted = {};
-  for (const file of [...editedFiles(root), ...newFiles(root)]) uncommitted[file] = hashFile(root, file);
+  for (const file of [...editedFiles(root), ...newFiles(root)]) uncommitted[file] = hashFile(root, file, options);
   return { head: readHead(root), uncommitted };
+}
+
+// Git's hash of a file as it was in the snapshot, or null if it did not exist.
+function hashBefore(root, before, file) {
+  if (file in before.uncommitted) return before.uncommitted[file];
+  return git(root, ['rev-parse', '--verify', '-q', `${before.head}:${file}`], { optional: true })?.trim() ?? null;
 }
 
 // Files whose contents differ from the snapshot, whether or not they were committed.
@@ -246,18 +259,125 @@ function changedSince(root, before) {
   if (now.head !== before.head) {
     for (const file of splitNul(git(root, ['diff', '--name-only', '-z', before.head, now.head]))) candidates.add(file);
   }
-  const hashBefore = (file) =>
-    file in before.uncommitted
-      ? before.uncommitted[file]
-      : git(root, ['rev-parse', '--verify', '-q', `${before.head}:${file}`], { optional: true })?.trim() ?? null;
-  return [...candidates].filter((file) => hashBefore(file) !== hashFile(root, file)).sort();
+  return [...candidates].filter((file) => hashBefore(root, before, file) !== hashFile(root, file)).sort();
 }
 
-// The red result is kept inside .git, so it cannot be committed by accident.
+// Everything the script remembers is kept inside .git, so it cannot be committed by accident.
+const stateDir = (root) => path.resolve(root, git(root, ['rev-parse', '--git-path', 'verify-red-green']).trim());
+
+// The red result for one test.
 function stateFile(root, testPath) {
-  const dir = git(root, ['rev-parse', '--git-path', 'verify-red-green']).trim();
   const id = crypto.createHash('sha256').update(testPath).digest('hex').slice(0, 16);
-  return path.resolve(root, dir, `${id}.json`);
+  return path.join(stateDir(root), `${id}.json`);
+}
+
+// --- Undo the fix, then put it back --------------------------------------------
+//
+// The fix is copied to .git/verify-red-green/undone before any file is touched, and
+// journal.json there says which copy belongs where. If the script is killed while the fix
+// is undone, the folder is still there and the next run puts the fix back.
+
+const fingerprint = (file) =>
+  fs.existsSync(file) ? crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
+
+function runWithoutFix(root, before, files, action) {
+  const dir = path.join(stateDir(root), 'undone');
+  const contents = files.map((file) => {
+    const full = path.join(root, file);
+    if (fs.lstatSync(full, { throwIfNoEntry: false })?.isFile() === false) {
+      throw new CannotRun(`${file} is a link or a folder, so the script can't undo it. Run green again with --skip-undo.`);
+    }
+    const hash = hashBefore(root, before, file);
+    // --filters gives the file the line endings it has on disk.
+    return hash && git(root, ['cat-file', '--filters', `--path=${file}`, hash], { encoding: 'buffer' });
+  });
+
+  fs.mkdirSync(dir);
+  const entries = files.map((file, i) => {
+    const full = path.join(root, file);
+    const fixed = fingerprint(full);
+    if (fixed) fs.copyFileSync(full, path.join(dir, String(i)));
+    const undone = contents[i] && crypto.createHash('sha256').update(contents[i]).digest('hex');
+    return { file, copy: String(i), fixed, undone };
+  });
+  // Written under another name first, so a half-written journal is never read.
+  fs.writeFileSync(path.join(dir, 'journal.tmp'), JSON.stringify({ pid: process.pid, entries }, null, 2));
+  fs.renameSync(path.join(dir, 'journal.tmp'), path.join(dir, 'journal.json'));
+
+  // Without a listener, Ctrl+C would end the script before the fix is back.
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  const wait = () => {};
+  signals.forEach((signal) => process.on(signal, wait));
+  try {
+    files.forEach((file, i) => {
+      const full = path.join(root, file);
+      if (!contents[i]) return fs.rmSync(full, { force: true });
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, contents[i]);
+    });
+    return action();
+  } finally {
+    putFixBack(root, dir, entries);
+    signals.forEach((signal) => process.off(signal, wait));
+  }
+}
+
+function putFixBack(root, dir, entries) {
+  const edited = [];
+  for (const { file, copy, fixed, undone } of entries) {
+    const full = path.join(root, file);
+    const now = fingerprint(full);
+    if (now === fixed) continue;
+    if (now !== undone) {
+      edited.push(`    ${file} (the fixed version is ${path.join(dir, copy)})`);
+    } else if (fixed) {
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.copyFileSync(path.join(dir, copy), full);
+    } else {
+      fs.rmSync(full);
+      removeEmptyFolders(root, path.dirname(full));
+    }
+  }
+  if (edited.length) {
+    throw new CannotRun(
+      `Someone edited these files while the fix was undone, so they were left alone:\n${edited.join('\n')}\n` +
+        `Merge the two versions by hand, then delete ${dir} and run the script again.`
+    );
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// Git doesn't track empty folders, so the ones the undo created have to go too.
+function removeEmptyFolders(root, dir) {
+  while (dir !== root && !fs.readdirSync(dir).length) {
+    fs.rmdirSync(dir);
+    dir = path.dirname(dir);
+  }
+}
+
+function finishInterruptedUndo(root) {
+  const dir = path.join(stateDir(root), 'undone');
+  if (!fs.existsSync(dir)) return;
+  const journal = path.join(dir, 'journal.json');
+  if (!fs.existsSync(journal)) return fs.rmSync(dir, { recursive: true, force: true }); // no file was touched yet
+  const { pid, entries } = JSON.parse(fs.readFileSync(journal, 'utf8'));
+  if (isRunning(pid)) {
+    throw new CannotRun(
+      `Another green check (process ${pid}) has the fix undone right now. Wait for it to finish. ` +
+        `The fixed files are saved in ${dir}.`
+    );
+  }
+  putFixBack(root, dir, entries);
+  console.error(`The last green check was cut off while the fix was undone. Put it back:\n${entries.map((e) => `  ${e.file}`).join('\n')}`);
+}
+
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0); // signal 0 only asks whether the process exists
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
 }
 
 // --- Before and after images ---------------------------------------------------
@@ -299,6 +419,7 @@ figure{margin:0;flex:1;min-width:0}img{max-width:100%;border:1px solid #ccc}pre{
 
 function red(testFile, options) {
   const root = findRepo(testFile);
+  finishInterruptedUndo(root);
   const config = findConfig(testFile);
   const testPath = toPosix(path.relative(root, testFile));
   const configPath = toPosix(path.relative(root, config));
@@ -358,7 +479,8 @@ function red(testFile, options) {
       configPath,
       frozen: { [testPath]: hashFile(root, testPath), [configPath]: hashFile(root, configPath) },
       failures,
-      snapshot: takeSnapshot(root),
+      missingElement: options.missingElement,
+      snapshot: takeSnapshot(root, { store: true }),
     }, null, 2)
   );
 
@@ -377,8 +499,9 @@ function red(testFile, options) {
   console.log('You can edit app code now. Do not change the test or the Playwright config.');
 }
 
-function green(testFile, { repeat }) {
+function green(testFile, { repeat, skipUndo }) {
   const root = findRepo(testFile);
+  finishInterruptedUndo(root);
   const testPath = toPosix(path.relative(root, testFile));
   const state = stateFile(root, testPath);
   if (!fs.existsSync(state)) {
@@ -402,7 +525,8 @@ function green(testFile, { repeat }) {
   const baseline = changed.find((file) => file.startsWith(`${testPath}-snapshots/`));
   if (baseline) throw new Refused(`${baseline} changed after red. Updating the expected image is not a fix.`);
 
-  const { results, images } = runTest(testFile, path.join(root, saved.configPath), { repeat, projects: saved.projects });
+  const run = () => runTest(testFile, path.join(root, saved.configPath), { repeat, projects: saved.projects });
+  const { results, images } = run();
   for (const [name, runs] of results) {
     const failed = runs.filter((run) => run.status !== 'passed');
     if (failed.length) {
@@ -412,13 +536,52 @@ function green(testFile, { repeat }) {
   const [firstName] = Object.keys(saved.failures);
   if (!results.has(firstName)) throw new Refused(`"${firstName}" failed at red but did not run this time.`);
 
+  if (!skipUndo) {
+    console.error(
+      `Passed ${repeat} of ${repeat} runs. Undoing the fix for a moment to check that the test fails without it.\n` +
+        "Don't edit files until this finishes. If it gets cut off, run the script again and it puts the fix back."
+    );
+    mustFailAgain(runWithoutFix(root, saved.snapshot, changed, run).results, saved);
+  }
+
   const image = saveImage(root, testPath, 'after.png', images.get(firstName));
   const comparison = image && saveComparison(root, testPath, firstName, saved.failures[firstName], saved.reported);
 
   console.log(`GREEN confirmed: passed ${repeat} of ${repeat} runs. The test is unchanged since red.`);
   for (const name of Object.keys(saved.failures)) console.log(`  ${name}`);
   console.log(`Changed since red:\n${changed.map((f) => `  ${f}`).join('\n')}`);
+  console.log(
+    skipUndo
+      ? 'NOT CHECKED: whether those changes are what fixed it, because of --skip-undo.'
+      : `With those changes undone, it failed ${repeat} of ${repeat} runs again. They are back in place now.`
+  );
   if (image) console.log(`Screenshot: ${image}\nSide by side: ${comparison}`);
+}
+
+// Without the fix, every test that failed at red has to fail the same way again.
+function mustFailAgain(results, saved) {
+  for (const [name, redMessage] of Object.entries(saved.failures)) {
+    const runs = results.get(name);
+    if (!runs) throw new Refused(`"${name}" did not run with the fix undone.`);
+    for (const run of runs) {
+      const [kind, reason] = classify(run);
+      if (kind === 'passed') {
+        const passed = runs.filter(({ status }) => status === 'passed').length;
+        throw new Refused(
+          `"${name}" passed ${passed} of ${runs.length} runs with the fix undone, so those changes are not what fixed it. ` +
+            'The changes are back in place. Look for something git does not track: an ignored file, an installed ' +
+            'package, data, or an old build that is still being served. If you build the app by hand before each ' +
+            'run, this check cannot work, so run green again with --skip-undo.'
+        );
+      }
+      if (kind === 'broken' || (kind === 'missing' && !saved.missingElement)) {
+        throw new Refused(
+          `With the fix undone, "${name}" failed for a different reason than it did at red: ${reason}.\n` +
+            `${indent(run.message || run.status)}\nAt red it was:\n${indent(redMessage)}\nThe changes are back in place.`
+        );
+      }
+    }
+  }
 }
 
 const USAGE = `Usage: node verify-red-green.js <red|green> <test file> [options]
@@ -427,7 +590,8 @@ const USAGE = `Usage: node verify-red-green.js <red|green> <test file> [options]
   --screenshot <file> red only: the user's screenshot, shown on the comparison page
   --project <name>    red only: use one Playwright project; green reuses it
   --missing-element   red only: the bug is that an element is absent
-  --allow-dirty       red only: uncommitted edits were there before this bug hunt`;
+  --allow-dirty       red only: uncommitted edits were there before this bug hunt
+  --skip-undo         green only: don't undo the fix to check that the test fails again`;
 
 function main() {
   const { values, positionals } = parseArgs({
@@ -438,6 +602,7 @@ function main() {
       project: { type: 'string', multiple: true, default: [] },
       'missing-element': { type: 'boolean', default: false },
       'allow-dirty': { type: 'boolean', default: false },
+      'skip-undo': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -450,6 +615,7 @@ function main() {
   if (!fs.existsSync(file)) throw new CannotRun(`No such test file: ${file}`);
   const redOnly = ['screenshot', 'project', 'missing-element', 'allow-dirty'].filter((name) => values[name]?.length || values[name] === true);
   if (step === 'green' && redOnly.length) throw new CannotRun(`--${redOnly[0]} only works with red. Green reuses what red was given.`);
+  if (step === 'red' && values['skip-undo']) throw new CannotRun('--skip-undo only works with green.');
 
   const options = {
     repeat,
@@ -457,6 +623,7 @@ function main() {
     projects: values.project,
     missingElement: values['missing-element'],
     allowDirty: values['allow-dirty'],
+    skipUndo: values['skip-undo'],
   };
   const testFile = fs.realpathSync.native(file);
   if (step === 'red') red(testFile, options);

@@ -3,8 +3,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { test } = require('node:test');
+const { setTimeout: sleep } = require('node:timers/promises');
 
 const REPO = path.join(__dirname, '..');
 const DEMO = path.join(REPO, 'examples', 'navbar-overflow');
@@ -27,7 +28,8 @@ function git(cwd, ...args) {
 // A copy of the demo app in its own git repository, removed when the test ends.
 function demo(t) {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'screenshot-to-bug-test-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Windows won't delete the folder until the browsers of a killed run have closed.
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
   for (const name of ['index.html', 'styles.css', 'package.json', 'playwright.config.js', 'tests']) {
     fs.cpSync(path.join(DEMO, name), path.join(dir, name), { recursive: true });
   }
@@ -95,7 +97,8 @@ test('still confirms green after the test and the fix are committed', (t) => {
   refused(app.check('green', SPEC), /Nothing has changed since red/);
   app.fix();
   app.commit('fix navbar');
-  confirmed(app.check('green', SPEC), /GREEN confirmed/);
+  confirmed(app.check('green', SPEC), /GREEN confirmed[\s\S]*undone, it failed 3 of 3 runs again/);
+  assert.equal(git(app.dir, 'status', '--porcelain'), '', 'the committed fix is back');
 });
 
 test('works in a project whose package.json says "type": "module"', (t) => {
@@ -280,10 +283,166 @@ test('green rejects options that only work with red', (t) => {
   const app = demo(t);
   cannotRun(app.check('green', SPEC, '--project', 'phone'), /--project only works with red/);
   cannotRun(app.check('green', SPEC, '--allow-dirty'), /--allow-dirty only works with red/);
+  cannotRun(app.check('red', SPEC, '--skip-undo'), /--skip-undo only works with green/);
 });
 
 test('leaves no temporary config behind', (t) => {
   const app = demo(t);
   app.check('red', SPEC, '--repeat', '1');
   assert.deepEqual(fs.readdirSync(app.dir).filter((name) => name.includes('verify-red-green')), []);
+});
+
+// --- Undoing the fix -----------------------------------------------------------
+
+// Every file and folder in the app, with its contents and whether it can be executed.
+function everything(dir) {
+  const skip = ['.git', '.bug-proof', 'node_modules'];
+  const list = (folder) =>
+    fs.readdirSync(path.join(dir, folder), { withFileTypes: true }).flatMap((entry) => {
+      const name = path.posix.join(folder, entry.name);
+      if (skip.includes(name)) return [];
+      if (entry.isDirectory()) return [[`${name}/`], ...list(name)];
+      return [[name, fs.readFileSync(path.join(dir, name)).toString('base64'), fs.statSync(path.join(dir, name)).mode & 0o111]];
+    });
+  return list('.');
+}
+
+test('puts back every file exactly as it was, including added and deleted ones', (t) => {
+  const app = demo(t);
+  fs.mkdirSync(path.join(app.dir, 'old'));
+  app.write('old/unused.css', 'a {}\n');
+  app.write('windows.txt', 'one\r\ntwo\r\n');
+  app.commit('more files');
+  confirmed(app.check('red', SPEC, '--repeat', '1'), /RED/);
+
+  app.fix();
+  fs.rmSync(path.join(app.dir, 'old'), { recursive: true });
+  app.write('windows.txt', 'one\r\ntwo\nmixed line endings\r\n');
+  fs.mkdirSync(path.join(app.dir, 'new/deep'), { recursive: true });
+  app.write('new/deep/été 1.bin', Buffer.from([0, 255, 13, 10, 0]));
+  app.write('new/run.sh', 'echo hi\n');
+  fs.chmodSync(path.join(app.dir, 'new/run.sh'), 0o755);
+
+  const before = everything(app.dir);
+  confirmed(
+    app.check('green', SPEC, '--repeat', '1'),
+    /Changed since red:\n {2}new\/deep\/été 1\.bin\n {2}new\/run\.sh\n {2}old\/unused\.css\n {2}styles\.css\n {2}windows\.txt\nWith those changes undone, it failed 1 of 1 runs again/
+  );
+  assert.deepEqual(everything(app.dir), before);
+});
+
+test('undoes back to the uncommitted work red started from, not to the last commit', (t) => {
+  const app = demo(t);
+  app.fix();
+  app.commit('a page that works');
+  app.write('styles.css', app.read('styles.css').replace('600px', '10px')); // unfinished work that has the bug
+  confirmed(app.check('red', SPEC, '--repeat', '1', '--allow-dirty'), /RED/);
+  app.write('styles.css', app.read('styles.css').replace('10px', '640px'));
+  confirmed(app.check('green', SPEC, '--repeat', '1'), /failed 1 of 1 runs again/);
+  assert.match(app.read('styles.css'), /640px/);
+});
+
+// The page gets fixed by a file that git ignores, while the only change git sees is a note.
+function fixedByAnIgnoredFile(t) {
+  const app = demo(t);
+  app.write('.gitignore', 'node_modules\nstyles.css\n');
+  git(app.dir, 'rm', '-q', '--cached', 'styles.css');
+  app.commit('ignore the styles');
+  confirmed(app.check('red', SPEC, '--repeat', '1'), /RED/);
+  app.fix();
+  app.write('notes.txt', 'Fixed it!\n');
+  return app;
+}
+
+test('green refuses when the test passes without the changes too', (t) => {
+  const app = fixedByAnIgnoredFile(t);
+  refused(app.check('green', SPEC, '--repeat', '1'), /passed 1 of 1 runs with the fix undone, so those changes are not what fixed it/);
+  assert.equal(app.read('notes.txt'), 'Fixed it!\n');
+});
+
+test('--skip-undo confirms green and says what it did not check', (t) => {
+  const app = fixedByAnIgnoredFile(t);
+  confirmed(app.check('green', SPEC, '--repeat', '1', '--skip-undo'), /GREEN confirmed[\s\S]*NOT CHECKED: whether those changes are what fixed it/);
+});
+
+test('green refuses when the test fails for a new reason without the fix', (t) => {
+  const app = demo(t);
+  app.write('.gitignore', 'node_modules\nserver-down\n');
+  app.write('tests/server.spec.js', spec(`const link = await page.getByRole('link', { name: 'Sign up free' }).boundingBox();
+  const right = link.x + link.width;
+  if (right > 390 && require('node:fs').existsSync('server-down')) throw new Error('no server');
+  expect(right).toBeLessThanOrEqual(390);`));
+  app.commit('add test');
+  confirmed(app.check('red', 'tests/server.spec.js', '--repeat', '1'), /RED/);
+  app.fix();
+  app.write('server-down', '');
+  refused(app.check('green', 'tests/server.spec.js', '--repeat', '1'), /failed for a different reason than it did at red: it crashed[\s\S]*no server/);
+  assert.match(app.read('styles.css'), /600px/);
+});
+
+// Starts green on a slow test and returns once the fix is undone.
+async function stopHalfway(t) {
+  const app = demo(t);
+  app.write('tests/slow.spec.js', app.read(SPEC).replace("await page.goto('');", "await page.goto('');\n  await page.waitForTimeout(3000);"));
+  app.commit('slow test');
+  const slow = 'tests/slow.spec.js';
+  confirmed(app.check('red', slow, '--repeat', '1'), /RED/);
+  app.fix();
+  const fixed = app.read('styles.css');
+  const green = spawn(process.execPath, [CHECKER, 'green', slow, '--repeat', '1'], { cwd: app.dir, stdio: 'ignore', detached: process.platform !== 'win32' });
+  const ended = new Promise((resolve) => green.on('exit', (code, signal) => resolve({ code, signal })));
+  for (let i = 0; app.read('styles.css') === fixed; i++) {
+    assert.ok(i < 600 && green.exitCode === null, 'green never undid the fix');
+    await sleep(50);
+  }
+  return { app, slow, fixed, green, ended };
+}
+
+test('a green that gets killed halfway is cleaned up by the next run', async (t) => {
+  const { app, slow, fixed, green, ended } = await stopHalfway(t);
+  cannotRun(app.check('green', slow), /Another green check \(process \d+\) has the fix undone right now/);
+  green.kill('SIGKILL');
+  await ended;
+  assert.notEqual(app.read('styles.css'), fixed, 'the fix is still undone');
+
+  const next = app.check('green', slow, '--repeat', '1');
+  assert.match(next.stderr, /was cut off while the fix was undone\. Put it back:\n {2}styles\.css/);
+  confirmed(next, /Changed since red:\n {2}styles\.css\nWith/);
+  assert.equal(app.read('styles.css'), fixed);
+});
+
+test('edits made while the fix is undone are never overwritten', async (t) => {
+  const { app, slow, fixed, green, ended } = await stopHalfway(t);
+  green.kill('SIGKILL');
+  await ended;
+  app.write('styles.css', '/* my edit */\n');
+  const next = app.check('red', slow);
+  cannotRun(next, /Someone edited these files while the fix was undone[\s\S]*styles\.css \(the fixed version is /);
+  assert.equal(app.read('styles.css'), '/* my edit */\n');
+  assert.equal(fs.readFileSync(next.stderr.match(/the fixed version is (.+)\)/)[1], 'utf8'), fixed);
+});
+
+test('Ctrl+C halfway puts the fix back', { skip: process.platform === 'win32' && 'needs POSIX signals' }, async (t) => {
+  const { app, fixed, green, ended } = await stopHalfway(t);
+  process.kill(-green.pid, 'SIGINT'); // the whole group, the way a terminal sends it
+  const { code } = await ended;
+  assert.notEqual(code, 0);
+  assert.equal(app.read('styles.css'), fixed);
+  assert.equal(git(app.dir, 'status', '--porcelain'), ' M styles.css\n');
+});
+
+test('a config left behind by a killed run does not count as a change', (t) => {
+  const app = demo(t);
+  confirmed(app.check('red', SPEC, '--repeat', '1'), /RED/);
+  app.write('verify-red-green.config.js', '');
+  refused(app.check('green', SPEC, '--repeat', '1'), /Nothing has changed since red/);
+});
+
+test('will not try to undo a link', { skip: process.platform === 'win32' && 'links need admin rights' }, (t) => {
+  const app = demo(t);
+  confirmed(app.check('red', SPEC, '--repeat', '1'), /RED/);
+  app.fix();
+  fs.symlinkSync('styles.css', path.join(app.dir, 'theme.css'));
+  cannotRun(app.check('green', SPEC, '--repeat', '1'), /theme\.css is a link or a folder/);
+  assert.match(app.read('styles.css'), /600px/);
 });
