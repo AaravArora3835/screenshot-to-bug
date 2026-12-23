@@ -23,6 +23,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { setImmediate: nextTurn } = require('node:timers/promises');
 const { parseArgs } = require('node:util');
 
 const PROOF_DIR = '.bug-proof';
@@ -280,7 +281,7 @@ function stateFile(root, testPath) {
 const fingerprint = (file) =>
   fs.existsSync(file) ? crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
 
-function runWithoutFix(root, before, files, action) {
+async function runWithoutFix(root, before, files, action) {
   const dir = path.join(stateDir(root), 'undone');
   const contents = files.map((file) => {
     const full = path.join(root, file);
@@ -306,8 +307,9 @@ function runWithoutFix(root, before, files, action) {
 
   // Without a listener, Ctrl+C would end the script before the fix is back.
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-  const wait = () => {};
-  signals.forEach((signal) => process.on(signal, wait));
+  let stoppedBy;
+  const remember = (signal) => (stoppedBy = signal);
+  signals.forEach((signal) => process.on(signal, remember));
   try {
     files.forEach((file, i) => {
       const full = path.join(root, file);
@@ -318,7 +320,9 @@ function runWithoutFix(root, before, files, action) {
     return action();
   } finally {
     putFixBack(root, dir, entries);
-    signals.forEach((signal) => process.off(signal, wait));
+    await nextTurn(); // Node only delivers a signal between turns, and the run above blocked them
+    signals.forEach((signal) => process.off(signal, remember));
+    if (stoppedBy) throw new CannotRun(`Stopped by ${stoppedBy}. The fix is back in place.`);
   }
 }
 
@@ -499,7 +503,7 @@ function red(testFile, options) {
   console.log('You can edit app code now. Do not change the test or the Playwright config.');
 }
 
-function green(testFile, { repeat, skipUndo }) {
+async function green(testFile, { repeat, skipUndo }) {
   const root = findRepo(testFile);
   finishInterruptedUndo(root);
   const testPath = toPosix(path.relative(root, testFile));
@@ -541,7 +545,8 @@ function green(testFile, { repeat, skipUndo }) {
       `Passed ${repeat} of ${repeat} runs. Undoing the fix for a moment to check that the test fails without it.\n` +
         "Don't edit files until this finishes. If it gets cut off, run the script again and it puts the fix back."
     );
-    mustFailAgain(runWithoutFix(root, saved.snapshot, changed, run).results, saved);
+    const undone = await runWithoutFix(root, saved.snapshot, changed, run);
+    mustFailAgain(undone.results, saved);
   }
 
   const image = saveImage(root, testPath, 'after.png', images.get(firstName));
@@ -593,7 +598,7 @@ const USAGE = `Usage: node verify-red-green.js <red|green> <test file> [options]
   --allow-dirty       red only: uncommitted edits were there before this bug hunt
   --skip-undo         green only: don't undo the fix to check that the test fails again`;
 
-function main() {
+async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
@@ -627,12 +632,10 @@ function main() {
   };
   const testFile = fs.realpathSync.native(file);
   if (step === 'red') red(testFile, options);
-  else green(testFile, options);
+  else await green(testFile, options);
 }
 
-try {
-  main();
-} catch (error) {
+main().catch((error) => {
   if (error instanceof Refused) {
     console.log(`REFUSED: ${error.message}`);
     process.exitCode = 1;
@@ -640,4 +643,4 @@ try {
     console.error(`ERROR: ${error.message}`);
     process.exitCode = 2;
   }
-}
+});

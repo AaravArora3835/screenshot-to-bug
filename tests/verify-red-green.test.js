@@ -389,8 +389,10 @@ async function stopHalfway(t) {
   confirmed(app.check('red', slow, '--repeat', '1'), /RED/);
   app.fix();
   const fixed = app.read('styles.css');
-  const green = spawn(process.execPath, [CHECKER, 'green', slow, '--repeat', '1'], { cwd: app.dir, stdio: 'ignore', detached: process.platform !== 'win32' });
-  const ended = new Promise((resolve) => green.on('exit', (code, signal) => resolve({ code, signal })));
+  const green = spawn(process.execPath, [CHECKER, 'green', slow, '--repeat', '1'], { cwd: app.dir, stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
+  let stderr = '';
+  green.stderr.setEncoding('utf8').on('data', (text) => (stderr += text));
+  const ended = new Promise((resolve) => green.on('exit', (code) => setImmediate(() => resolve({ code, stderr }))));
   for (let i = 0; app.read('styles.css') === fixed; i++) {
     assert.ok(i < 600 && green.exitCode === null, 'green never undid the fix');
     await sleep(50);
@@ -422,14 +424,23 @@ test('edits made while the fix is undone are never overwritten', async (t) => {
   assert.equal(fs.readFileSync(next.stderr.match(/the fixed version is (.+)\)/)[1], 'utf8'), fixed);
 });
 
-test('Ctrl+C halfway puts the fix back', { skip: process.platform === 'win32' && 'needs POSIX signals' }, async (t) => {
-  const { app, fixed, green, ended } = await stopHalfway(t);
-  process.kill(-green.pid, 'SIGINT'); // the whole group, the way a terminal sends it
-  const { code } = await ended;
-  assert.notEqual(code, 0);
-  assert.equal(app.read('styles.css'), fixed);
-  assert.equal(git(app.dir, 'status', '--porcelain'), ' M styles.css\n');
-});
+// A terminal sends Ctrl+C to Playwright too. If it lands just before Playwright starts, or a
+// tool stops only the script, Playwright never hears about it and runs to the end.
+const stops = {
+  'Ctrl+C': (green) => process.kill(-green.pid, 'SIGINT'),
+  'a stop signal that Playwright does not get': (green) => green.kill('SIGTERM'),
+};
+for (const [name, stop] of Object.entries(stops)) {
+  test(`${name} halfway puts the fix back and does not confirm`, { skip: process.platform === 'win32' && 'needs POSIX signals' }, async (t) => {
+    const { app, fixed, green, ended } = await stopHalfway(t);
+    stop(green);
+    const { code, stderr } = await ended;
+    assert.equal(code, 2, stderr);
+    assert.match(stderr, /Stopped by SIG(INT|TERM)\. The fix is back in place\./);
+    assert.equal(app.read('styles.css'), fixed);
+    assert.equal(git(app.dir, 'status', '--porcelain'), ' M styles.css\n');
+  });
+}
 
 test('a config left behind by a killed run does not count as a change', (t) => {
   const app = demo(t);
