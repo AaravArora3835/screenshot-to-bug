@@ -335,11 +335,11 @@ test('undoes back to the uncommitted work red started from, not to the last comm
   const app = demo(t);
   app.fix();
   app.commit('a page that works');
-  app.write('styles.css', app.read('styles.css').replace('600px', '10px')); // unfinished work that has the bug
+  app.write('styles.css', app.read('styles.css').replace('nowrap;', 'nowrap; min-width: 500px;')); // unfinished work that has the bug
   confirmed(app.check('red', SPEC, '--repeat', '1', '--allow-dirty'), /RED/);
-  app.write('styles.css', app.read('styles.css').replace('10px', '640px'));
+  app.write('styles.css', app.read('styles.css').replace('500px', '120px'));
   confirmed(app.check('green', SPEC, '--repeat', '1'), /failed 1 of 1 runs again/);
-  assert.match(app.read('styles.css'), /640px/);
+  assert.match(app.read('styles.css'), /min-width: 120px/);
 });
 
 // The page gets fixed by a file that git ignores, while the only change git sees is a note.
