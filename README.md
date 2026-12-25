@@ -84,7 +84,7 @@ The skill also includes [assertions for nine kinds of layout bug](skills/screens
 - If you build the app by hand and test that build, taking the fix out of the source doesn't change the page. Use `--skip-undo` there. The result will say that part wasn't checked.
 - Green lists every file that changed after red. If a test helper is on that list, check that the fix isn't just a change to the test setup.
 - Your Playwright tests have to run locally, and the project has to be a git repository.
-- Nobody has measured yet whether this beats asking an agent to "write a failing test first". That comparison is the next thing to do.
+- Nobody has measured yet whether this beats asking an agent to "write a failing test first". That comparison is next, and [the plan](docs/comparison-plan.md) says how it will be counted.
 
 ## Development
 
