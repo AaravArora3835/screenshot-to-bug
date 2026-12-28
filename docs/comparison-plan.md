@@ -1,5 +1,7 @@
 # Plan for the 20-bug comparison
 
+On hold since December 27, 2026. None of the 40 runs have been done, so there are no results.
+
 Does this skill do better than telling an agent to "write a failing test first, then fix it"? I haven't measured that yet. I'm writing down how I'll count it before the first run, so I can't change the rules after I see the numbers.
 
 The setup came from a comment on my r/ClaudeCode post.
